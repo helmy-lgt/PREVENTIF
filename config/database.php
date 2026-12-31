@@ -84,6 +84,23 @@ return [
             ]) : [],
         ],
 
+        // Database sim-mwt (server MariaDB/MySQL yang dipakai sim-mwt), untuk App\Services\SimMwtAset.
+        ...array_map(fn (string $database) => [
+            'driver' => 'mariadb',
+            'host' => env('SIMMWT_DB_HOST', env('DB_HOST', '127.0.0.1')),
+            'port' => env('SIMMWT_DB_PORT', env('DB_PORT', '3306')),
+            'database' => $database,
+            'username' => env('SIMMWT_DB_USERNAME', env('DB_USERNAME', 'root')),
+            'password' => env('SIMMWT_DB_PASSWORD', env('DB_PASSWORD', '')),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'strict' => true,
+        ], [
+            'simmwt' => env('SIMMWT_DB_DATABASE', 'db_simmwt'),
+            'simmwt_asset' => env('SIMMWT_DB_ASSET_DATABASE', 'db_simmwt_asset'),
+        ]),
+
         'pgsql' => [
             'driver' => 'pgsql',
             'url' => env('DB_URL'),

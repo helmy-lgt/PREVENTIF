@@ -47,6 +47,14 @@ return [
             'report' => false,
         ],
 
+        // Storage publik milik sim-mwt: foto & QR aset ditulis ke sana.
+        'simmwt' => [
+            'driver' => 'local',
+            'root' => env('SIMMWT_PATH') ? env('SIMMWT_PATH').'/storage/app/public' : storage_path('app/simmwt'),
+            'visibility' => 'public',
+            'throw' => true,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),
