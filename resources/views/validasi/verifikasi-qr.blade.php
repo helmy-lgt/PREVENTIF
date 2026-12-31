@@ -42,6 +42,7 @@
                     @if($isKry)
                         <form method="post" action="{{ route('validasi.karyawan.proses', $validasi) }}">
                             @csrf
+                            <input type="hidden" name="token_qr" value="{{ $validasi->token_qr }}">
                             <div class="panel-body">
                                 <div class="form-grid">
                                     <div class="field">
@@ -141,6 +142,7 @@
 
                         <form method="post" action="{{ route('preventive.konfirmasi.proses', $konfirmasi) }}">
                             @csrf
+                            <input type="hidden" name="token_qr" value="{{ $konfirmasi->token_qr }}">
                             @php
                                 $selectedId = old('data_karyawan_id', $konfirmasi->data_karyawan_id ?: ($konfirmasi->jadwal->dataPc->karyawan_penanggung_jawab_id ?? null));
                                 $selectedKaryawan = ($karyawanList ?? collect())->firstWhere('data_karyawan_id', $selectedId);

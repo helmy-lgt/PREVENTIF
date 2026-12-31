@@ -83,6 +83,7 @@
                         @if($v->status_validasi !== 'disetujui')
                             <form method="post" action="{{ route('validasi.karyawan.proses', $v) }}" style="background:#f8fafc;padding:12px 14px;border-radius:10px;border:1px solid #e2e8f0">
                                 @csrf
+                                <input type="hidden" name="token_qr" value="{{ $v->token_qr }}">
                                 <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#475569;margin-bottom:6px;letter-spacing:0.5px">
                                     Formulir Tanda Terima Karyawan
                                 </div>

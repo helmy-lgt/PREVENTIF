@@ -91,6 +91,7 @@ class ExampleTest extends TestCase
         // 4. Konfirmasi Karyawan (Tersedia)
         $this->actingAs($admin)
             ->post(route('preventive.konfirmasi.proses', $konfirmasi), [
+                'token_qr' => $konfirmasi->token_qr,
                 'status_konfirmasi' => 'tersedia',
             ])
             ->assertRedirect();
@@ -135,6 +136,7 @@ class ExampleTest extends TestCase
 
         // 6. Validasi QR Karyawan
         $this->post(route('validasi.karyawan.proses', $valKaryawan), [
+            'token_qr' => $valKaryawan->token_qr,
             'status_validasi' => 'disetujui',
             'nama_validator' => 'Bambang Wijaya',
             'nomor_induk_validator' => 'MWT-LOG-099',
