@@ -53,7 +53,7 @@
                     <td class="t-right">
                         <div class="row-actions" style="margin-bottom:6px">
                             <form method="post" action="{{ route('preventive.konfirmasi.proses', $c) }}">
-                                @csrf <input type="hidden" name="status_konfirmasi" value="tersedia">
+                                @csrf <input type="hidden" name="status_konfirmasi" value="tersedia"><input type="hidden" name="token_qr" value="{{ $c->token_qr }}">
                                 <button class="btn btn-sm" type="submit"><x-icon name="check-circle" :size="14" />Tersedia</button>
                             </form>
                             @if($c->jadwal && (in_array($c->jadwal->status_jadwal, ['siap_diperiksa', 'dalam_pemeriksaan', 'menunggu_validasi_karyawan', 'menunggu_validasi_ketua_it', 'selesai', 'ditolak'], true) || $c->jadwal->formulir))
@@ -63,7 +63,7 @@
                         <details style="text-align:left">
                             <summary style="font-size:12px;color:#b45309;cursor:pointer;font-weight:650;text-align:right;list-style:none">Tidak tersedia / usul tanggal baru ▾</summary>
                             <form method="post" action="{{ route('preventive.konfirmasi.proses', $c) }}" style="margin-top:10px;background:var(--warn-soft);padding:12px;border-radius:11px;border:1px solid var(--warn-line)">
-                                @csrf <input type="hidden" name="status_konfirmasi" value="tidak_tersedia">
+                                @csrf <input type="hidden" name="status_konfirmasi" value="tidak_tersedia"><input type="hidden" name="token_qr" value="{{ $c->token_qr }}">
                                 <div class="field" style="margin-bottom:10px"><label style="font-size:11.5px">Tanggal usulan *</label><input type="date" name="tanggal_usulan_baru" value="{{ now()->addDays(3)->format('Y-m-d') }}" required></div>
                                 <div class="field" style="margin-bottom:10px"><label style="font-size:11.5px">Alasan *</label><input type="text" name="alasan_ketidaksesuaian" placeholder="Sedang tutup buku bulanan" required></div>
                                 <button class="btn btn-sm btn-warning" type="submit">Kirim usulan</button>
