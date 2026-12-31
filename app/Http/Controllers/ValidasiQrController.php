@@ -36,6 +36,8 @@ class ValidasiQrController extends Controller
     public function prosesValidasiKaryawan(Request $request, ValidasiPreventif $validasi)
     {
         abort_unless($validasi->jenis_validasi === 'karyawan', 404);
+        // Rute publik dan ID di URL mudah ditebak: hanya pemegang token QR yang boleh.
+        abort_unless(hash_equals($validasi->token_qr, (string) $request->input('token_qr')), 403, 'Token QR tidak valid.');
 
         $formulir = $validasi->formulir;
         $jadwal = $formulir?->jadwal;

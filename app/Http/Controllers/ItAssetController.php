@@ -9,6 +9,7 @@ use App\Models\DataPc;
 use App\Models\JadwalPreventif;
 use App\Models\KonfirmasiKaryawan;
 use App\Models\RiwayatStatusPreventif;
+use App\Services\SimMwtAset;
 use App\Services\WeightedProductService;
 use App\Support\ExcelHelper;
 use Illuminate\Http\Request;
@@ -85,6 +86,15 @@ class ItAssetController extends Controller
     {
         $perPage = in_array((int) $request->per_page, [10, 30, 50, 100]) ? (int) $request->per_page : 10;
         $activeKategori = $this->resolveActiveKategori($request->input('kategori'));
+
+        if (SimMwtAset::aktif()) {
+            try {
+                SimMwtAset::sinkron();
+            } catch (\Throwable $e) {
+                report($e);
+                session()->now('warning', 'Data dari sim-mwt gagal diambil; yang tampil adalah salinan terakhir.');
+            }
+        }
 
         $baseQuery = fn () => DataPc::when($activeKategori, fn ($q) => $q->where('kategori', $activeKategori));
 
@@ -186,6 +196,9 @@ class ItAssetController extends Controller
 
     public function create(Request $request)
     {
+        if (SimMwtAset::aktif()) {
+            return $this->formSimMwt(new DataPc(['kategori' => $this->resolveActiveKategori($request->input('kategori')) ?? 'PC']));
+        }
         $karyawanList = DataKaryawan::where('status_karyawan', 'aktif')->orderBy('nama_karyawan')->get();
         $teknisiList = AkunPengguna::where('status_akun', 'aktif')->orderBy('nama_lengkap')->get();
         $defaultKategori = $this->resolveActiveKategori($request->input('kategori')) ?? 'PC';
@@ -210,6 +223,9 @@ class ItAssetController extends Controller
 
     public function store(Request $request)
     {
+        if (SimMwtAset::aktif()) {
+            return $this->storeSimMwt($request);
+        }
         $data = $request->validate([
             'kode_inventaris' => ['nullable', 'string', 'max:100', 'unique:data_pc,kode_inventaris'],
             'kategori' => ['nullable', 'string', 'max:50'],
@@ -480,6 +496,114 @@ class ItAssetController extends Controller
         return redirect()->route('assets.index', $redirectParams)->with('success', $msg);
     }
 
+    // ------------------------------------------------- jalur sim-mwt (form & validasi sama dengan sim-mwt)
+
+    private function formSimMwt(DataPc $asset)
+    {
+        $aset = $asset->exists ? SimMwtAset::cari($asset->kode_inventaris) : null;
+
+        return view('assets.form-simmwt', ['asset' => $asset, 'aset' => $aset] + SimMwtAset::opsi($aset));
+    }
+
+    private function validasiSimMwt(Request $request, ?object $aset = null): array
+    {
+        $bukanKaryawan = $request->boolean('pic_bukan_karyawan');
+        preg_match('/\(([^()]+)\)\s*$/', (string) $request->input('pic_karyawan'), $m);
+
+        $request->merge([
+            'asset_pic_nik' => $bukanKaryawan ? null : ($m[1] ?? null),
+            'asset_pic' => $bukanKaryawan
+                ? $request->input('asset_pic')
+                : trim(preg_replace('/\([^()]+\)\s*$/', '', (string) $request->input('pic_karyawan'))),
+            'asset_value' => preg_replace('/[^0-9]/', '', (string) $request->input('asset_value')),
+        ]);
+
+        $picWajib = $request->input('asset_use') !== 'Spare';
+
+        $subDepartemen = function (string $induk) use ($request) {
+            $anak = DB::connection('simmwt')->table('departemen')->where('id_departemen_induk', (int) $request->input($induk));
+
+            return [
+                (clone $anak)->exists() ? 'required' : 'nullable',
+                Rule::in((clone $anak)->pluck('id')->all()),
+            ];
+        };
+
+        $angka = array_fill_keys(
+            array_map(fn ($k) => "spesifikasi.$k", SimMwtAset::SPESIFIKASI_ANGKA),
+            ['nullable', 'numeric', 'min:0']
+        );
+
+        // Tiap kunci spesifikasi wajib punya rule, kalau tidak validate() membuangnya.
+        $angka += array_fill_keys(array_map(fn ($k) => "spesifikasi.$k", array_keys(SimMwtAset::SPESIFIKASI)), ['nullable', 'string', 'max:255']);
+
+        return $request->validate($angka + [
+            'asset_category_id' => ['required', Rule::in(array_keys(SimMwtAset::kategori()))],
+            'asset_brand' => ['required', 'string', 'max:255'],
+            'asset_model' => ['required', 'string', 'max:255'],
+            'asset_serial_number' => ['nullable', 'string', 'max:255'],
+            'alias' => ['nullable', 'string', 'max:255'],
+            'asset_use' => ['required', Rule::in(SimMwtAset::PENGGUNAAN)],
+            // Data lama sim-mwt bisa memakai nilai di luar daftar; nilai yang sudah tersimpan tetap diterima.
+            'asset_condition' => ['required', Rule::in([...SimMwtAset::KONDISI, $aset?->asset_condition])],
+            'asset_ownership' => ['required', Rule::in([...SimMwtAset::KEPEMILIKAN, $aset?->asset_ownership])],
+            'asset_borrow_from' => ['required_if:asset_ownership,Aset pinjaman', 'nullable', 'string', 'max:255'],
+            'department_id' => ['required', 'exists:simmwt.departemen,id'],
+            'sub_department_id' => $subDepartemen('department_id'),
+            'user_department_id' => ['required', 'exists:simmwt.departemen,id'],
+            'sub_user_department_id' => $subDepartemen('user_department_id'),
+            'asset_pic_nik' => $bukanKaryawan ? ['nullable'] : [$picWajib ? 'required' : 'nullable', 'exists:simmwt.karyawan,nik'],
+            'asset_pic' => [$bukanKaryawan && $picWajib ? 'required' : 'nullable', 'string', 'max:255'],
+            'plant_id' => ['required', 'exists:simmwt.plant,id'],
+            'id_departemen_area' => ['nullable', 'exists:simmwt.departemen_area,id'],
+            'standar_perangkat_id' => ['nullable', 'exists:simmwt.master_standar_perangkat,id'],
+            'asset_purchase_date' => ['required', 'date'],
+            'garansi_berakhir_at' => ['nullable', 'date'],
+            'tanggal_pengoperasian' => ['nullable', 'date'],
+            'asset_country' => ['nullable', 'string', 'max:100'],
+            'asset_value' => ['required', 'numeric', 'min:0'],
+            'perlu_peremajaan' => ['nullable', 'boolean'],
+            'asset_description' => ['nullable', 'string'],
+            'spesifikasi' => ['nullable', 'array'],
+            'extra_nama' => ['nullable', 'array'],
+            'extra_nilai' => ['nullable', 'array'],
+            'foto' => ['nullable', 'array', 'max:3'],
+            // ponytail: batas 2 MB per foto, tidak mengompres otomatis seperti sim-mwt.
+            'foto.*' => ['image', 'mimes:jpg,jpeg,png', 'max:2048'],
+            'komentar' => [$aset ? 'required' : 'nullable', 'string', 'max:1000'],
+        ], [
+            'asset_pic_nik.required' => 'Pilih PIC dari daftar karyawan, atau centang "PIC bukan karyawan".',
+            'asset_pic.required' => 'Tulis nama PIC (line, area, atau pihak luar).',
+            'komentar.required' => 'Tulis keterangan perubahan.',
+        ]);
+    }
+
+    private function storeSimMwt(Request $request)
+    {
+        $data = $this->validasiSimMwt($request);
+        $pc = SimMwtAset::tambah($data, $request->file('foto', []));
+
+        $user = $request->user();
+        $pc->update(['dibuat_oleh' => "{$user->name} ({$user->username})", 'created_by_user_id' => $user->id]);
+
+        $pesan = "Aset {$pc->kode_inventaris} tersimpan di sim-mwt beserta label QR-nya.";
+        if ($jadwal = \App\Services\TemplatePmService::scheduleSingleNewAsset($pc, $user->akunPenggunaId())) {
+            $pesan .= ' Jadwal preventif otomatis diset pada '.$jadwal->tanggal_rencana->translatedFormat('l, d M Y').'.';
+        }
+
+        return redirect()->route('assets.index', ['kategori' => $pc->kategori])->with('success', $pesan);
+    }
+
+    private function updateSimMwt(Request $request, DataPc $asset)
+    {
+        $data = $this->validasiSimMwt($request, SimMwtAset::cari($asset->kode_inventaris));
+        $user = $request->user();
+        $pc = SimMwtAset::ubah($asset, $data, $request->file('foto', []), $data['komentar'], $user->name);
+        $pc->update(['diperbarui_oleh' => "{$user->name} ({$user->username})", 'updated_by_user_id' => $user->id]);
+
+        return redirect()->route('assets.index', ['kategori' => $pc->kategori])->with('success', "Aset {$pc->kode_inventaris} diperbarui di sim-mwt.");
+    }
+
     public function show(DataPc $asset, WeightedProductService $wpService)
     {
         $asset->load([
@@ -507,6 +631,9 @@ class ItAssetController extends Controller
 
     public function edit(DataPc $asset)
     {
+        if (SimMwtAset::punya($asset)) {
+            return $this->formSimMwt($asset);
+        }
         $karyawanList = DataKaryawan::where('status_karyawan', 'aktif')->orderBy('nama_karyawan')->get();
         $teknisiList = AkunPengguna::where('status_akun', 'aktif')->orderBy('nama_lengkap')->get();
 
@@ -519,6 +646,9 @@ class ItAssetController extends Controller
 
     public function update(Request $request, DataPc $asset)
     {
+        if (SimMwtAset::punya($asset)) {
+            return $this->updateSimMwt($request, $asset);
+        }
         $data = $request->validate([
             'kode_inventaris' => ['nullable', 'string', 'max:100', Rule::unique('data_pc', 'kode_inventaris')->ignore($asset->data_pc_id, 'data_pc_id')],
             'kategori' => ['nullable', 'string', 'max:50'],
@@ -739,6 +869,12 @@ class ItAssetController extends Controller
     {
         $kode = $asset->kode_inventaris;
         $kategori = $asset->kategori;
+
+        // Kalau dihapus di sini saja, sinkron berikutnya memunculkannya lagi.
+        if (SimMwtAset::punya($asset)) {
+            return back()->with('error', "Aset [{$kode}] berasal dari sim-mwt. Lepas atau hapus asetnya di sim-mwt.");
+        }
+
         $totalRelasi = $asset->totalForeignRelationsCount();
 
         // Eksekusi Cascade Cleanup: hapus komputer beserta seluruh data anak terkait secara aman
@@ -1221,7 +1357,9 @@ class ItAssetController extends Controller
         if ($action === 'delete') {
             $ids = $request->input('ids', []);
             if (! empty($ids) && is_array($ids)) {
-                $assets = DataPc::whereIn('data_pc_id', $ids)->get();
+                $dipilih = DataPc::whereIn('data_pc_id', $ids)->get();
+                $assets = $dipilih->reject(fn (DataPc $a) => SimMwtAset::punya($a));
+                $dilewati = $dipilih->count() - $assets->count();
                 $count = $assets->count();
                 $totalRelasi = 0;
 
@@ -1233,6 +1371,10 @@ class ItAssetController extends Controller
                 $pesan = "{$count} data aset berhasil dihapus.";
                 if ($totalRelasi > 0) {
                     $pesan .= " Sebanyak {$totalRelasi} data riwayat (jadwal/pemeriksaan) terkait ikut dibersihkan secara otomatis.";
+                }
+
+                if ($dilewati > 0) {
+                    $pesan .= " {$dilewati} aset dari sim-mwt dilewati; lepas atau hapus di sim-mwt.";
                 }
 
                 return redirect()->route('assets.index', $redirectParams)->with('success', $pesan);

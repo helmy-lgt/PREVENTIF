@@ -35,4 +35,11 @@ return [
         ],
     ],
 
+
+    // Integrasi aset dengan sim-mwt; kosongkan SIMMWT_PATH untuk mematikannya.
+    'simmwt' => [
+        'path' => env('SIMMWT_PATH'),
+        'url' => env('SIMMWT_URL'),
+    ],
+
 ];

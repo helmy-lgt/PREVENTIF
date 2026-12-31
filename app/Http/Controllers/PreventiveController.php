@@ -174,6 +174,9 @@ class PreventiveController extends Controller
 
     public function prosesKonfirmasi(Request $request, KonfirmasiKaryawan $konfirmasi)
     {
+        // Rute publik dan ID di URL mudah ditebak: hanya pemegang token QR yang boleh.
+        abort_unless(hash_equals($konfirmasi->token_qr, (string) $request->input('token_qr')), 403, 'Token QR tidak valid.');
+
         $data = $request->validate([
             'status_konfirmasi' => ['required', 'in:tersedia,tidak_tersedia'],
             'data_karyawan_id' => ['nullable', 'exists:data_karyawan,data_karyawan_id'],
